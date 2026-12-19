@@ -933,6 +933,12 @@
       return s;
     },
     aceptar_datos() { const p = yo(); if (p && !p.acepto_datos) p.acepto_datos = ahoraISO(); return null; },
+    permisos_horas({ p_desde, p_hasta }) {
+      const out = [];
+      db.solicitudes.filter((s) => s.estado === 'aprobada' && s.hora_desde && s.desde <= p_hasta && s.hasta >= p_desde && (s.persona_id === uid() || lideraSede(perfil(s.persona_id).sede_id)))
+        .forEach((s) => { for (let f = s.desde < p_desde ? p_desde : s.desde; f <= (s.hasta > p_hasta ? p_hasta : s.hasta); f = sumarDias(f, 1)) out.push({ persona_id: s.persona_id, fecha: f, hora_desde: s.hora_desde.length === 5 ? s.hora_desde + ':00' : s.hora_desde, hora_hasta: s.hora_hasta.length === 5 ? s.hora_hasta + ':00' : s.hora_hasta, solicitud_id: s.id }); });
+      return out;
+    },
     ausencias_aprobadas({ p_desde, p_hasta }) {
       return db.solicitudes.filter((s) => s.estado === 'aprobada' && !s.hora_desde && s.desde <= p_hasta && s.hasta >= p_desde && (s.persona_id === uid() || lideraSede(perfil(s.persona_id).sede_id)))
         .map((s) => ({ persona_id: s.persona_id, tipo: s.tipo, desde: s.desde, hasta: s.hasta }));
