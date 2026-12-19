@@ -1931,9 +1931,14 @@
         <p class="hint">La contraseña de aplicación se crea en esa cuenta de Google: <b>Gestionar tu cuenta › Seguridad › Verificación en dos pasos › Contraseñas de aplicación</b>. Se guarda cifrada y nadie la vuelve a ver; no es la contraseña normal de la cuenta.</p>
       </details>` : '';
     const log = (A.log || []).map((r) => `<li><span class="chip ${r.ok ? 'ok' : 'bad'} xs">${r.ok ? 'Enviado' : 'No salió'}</span> <span>${esc(fechaHora(r.enviado_en, miTz()))} · ${r.tipo === 'prueba' ? 'correo de prueba' : 'solicitud nueva'}${r.ok ? '' : ` · ${esc(String(r.error || '').slice(0, 90))}`}</span></li>`).join('');
+    const resumen = `${C.activo ? 'Encendido' : 'Apagado'} · ${nombres.length ? nombres.map((p) => esc(primerNombre(p.nombre))).join(', ') : 'sin destinatarios'}${est && !est.configurado ? ' · falta la cuenta que envía' : ''}`;
+    if (!A.abierto) {
+      return `<section class="card avisos plegado"><button type="button" class="avisos-h" data-accion="avisosPlegar" aria-expanded="false"><span><b>Avisos por correo</b><small>${resumen}</small></span>${ico('der')}</button></section>`;
+    }
     return `<section class="modcard card avisos">
+        <button type="button" class="avisos-h" data-accion="avisosPlegar" aria-expanded="true"><span><b>Avisos por correo</b><small>${resumen}</small></span>${ico('der')}</button>
         <div class="modcard-h">
-          <div><span class="eyebrow">Gerencia</span><h2>Avisos por correo</h2><p class="hint">Cada vez que alguien pide vacaciones, un permiso o reporta una incapacidad, les llega un correo a estas personas con un botón para entrar a la intranet y aprobarla.</p></div>
+          <div><p class="hint">Cada vez que alguien pide vacaciones, un permiso o reporta una incapacidad, les llega un correo a estas personas con un botón para entrar a la intranet y aprobarla.</p></div>
           <button type="button" class="switch" role="switch" aria-checked="${!!C.activo}" data-accion="avisosActivo"${ocupado('avisos')}><span></span><b>${C.activo ? 'Encendido' : 'Apagado'}</b></button>
         </div>
         <h3>¿A quién le llega?</h3>
@@ -2015,6 +2020,28 @@
       ${candidatos.length ? `<div class="addrow"><label class="field inline"><span>Dar acceso a</span><select id="rev-nuevo">${candidatos.map((p) => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select></label><button type="button" class="btn sm" data-accion="revAgregar"${ocupado('rev')}>${ico('mas')}Dar acceso</button></div>` : ''}`;
   }
 
+  // Fila de la tabla de solicitudes del equipo (quien aprueba): datos + aprobar o rechazar ahí mismo
+  function solFila(s, revisar) {
+    const T = TIPOS[s.tipo], E = ESTADOS[s.estado], p = persona(s.persona_id) || {};
+    const adj = S.sol.adj.filter((a) => a.solicitud_id === s.id);
+    const area = areaDe(p.area_id), sede = sedeDe(p.sede_id);
+    const sub = [area && area.nombre, variasSedes() && sede && sede.nombre].filter(Boolean).join(' · ');
+    const soportes = adj.length ? adj.map((a, i) => `<button type="button" class="soporte" data-lbsol="${s.id}|${i}">${ico(/pdf/.test(a.tipo_mime || '') ? 'documento' : 'clip')}${esc(a.nombre || 'Soporte')}</button>`).join('') : '<span class="hint">—</span>';
+    const fin = revisar
+      ? `<td data-l="Comentario"><input type="text" class="sol-coment" data-coment="${s.id}" value="${esc(S.sol.coment[s.id] || '')}" maxlength="300" placeholder="Opcional" aria-label="Comentario para ${esc(p.nombre || '')}"></td>
+         <td class="sol-acc"><button type="button" class="btn sm" data-revisar="${s.id}|1"${ocupado('rev' + s.id)}>${ico('check')}Aprobar</button><button type="button" class="btn ghost sm" data-revisar="${s.id}|0"${ocupado('rev' + s.id)}>Rechazar</button></td>`
+      : `<td data-l="Estado"><span class="chip ${E.cls} xs">${E.txt}</span></td>
+         <td data-l="Revisó">${s.revisado_por ? `${esc(nombreDe(s.revisado_por))} <small class="hint">${esc(fechaCorta(fechaEn(miTz(), new Date(s.revisado_en))))}</small>${s.comentario ? `<small class="sol-com">«${esc(s.comentario)}»</small>` : ''}` : '<span class="hint">—</span>'}</td>`;
+    return `<tr class="sol-fila">
+        <th scope="row" data-l="Funcionario"><b>${esc(p.nombre || '')}</b>${sub ? `<small class="hint">${esc(sub)}</small>` : ''}</th>
+        <td data-l="Tipo"><span class="sol-tipo">${ico(T.icono)}${esc(T.nombre)}</span></td>
+        <td data-l="Fechas">${esc(rangoSol(s))}<small class="hint">${esc(duracionSol(s))}</small></td>
+        <td data-l="Motivo" class="sol-mot">${s.motivo ? esc(s.motivo) : '<span class="hint">—</span>'}</td>
+        <td data-l="Soportes"><div class="soportes">${soportes}</div></td>
+        ${fin}
+      </tr>`;
+  }
+
   function solicitudesView() {
     const mias = S.sol.lista.filter((s) => s.persona_id === P().id);
     const ajenas = S.sol.lista.filter((s) => s.persona_id !== P().id);
@@ -2026,26 +2053,49 @@
     if (acc && !esGerencia()) {
       explica = `<div class="notice info">${ico('lista')}<span>La gerencia te dio acceso para <b>${acc.nivel === 'aprobar' ? 'ver, aprobar y rechazar' : 'ver'}</b> solicitudes de ${acc.tipos.map((t) => TIPOS[t].nombre.toLowerCase()).join(', ')}${variasSedes() ? (acc.sede_id ? ` de la sede ${esc((sedeDe(acc.sede_id) || {}).nombre || '')}` : ' de todas las sedes') : ''}. Nunca las tuyas.</span></div>`;
     }
-    const gerencia = esGerencia() ? `<section class="modcard card">
-        <div class="modcard-h">
-          <div><span class="eyebrow">Gerencia</span><h2>Módulo de solicitudes</h2><p class="hint">${moduloSol() ? 'Activo: el equipo puede pedir vacaciones, permisos e incapacidades.' : 'Apagado: nadie puede crear solicitudes. Lo aprobado sigue justificando ausencias.'}</p></div>
+    const cfgCuerpo = `<div class="modcard-h">
+          <div><h3>Módulo de solicitudes</h3><p class="hint">${moduloSol() ? 'Activo: el equipo puede pedir vacaciones, permisos e incapacidades.' : 'Apagado: nadie puede crear solicitudes. Lo aprobado sigue justificando ausencias.'}</p></div>
           <button type="button" class="switch" role="switch" aria-checked="${moduloSol()}" data-accion="moduloSol"${ocupado('modulo')}><span></span><b>${moduloSol() ? 'Activo' : 'Apagado'}</b></button>
         </div>
         <h3>¿Quién revisa las solicitudes?</h3>
         <p class="hint">Quienes lideran una sede no revisan solicitudes por defecto. Asigna aquí a quien las revisa (por ejemplo, contabilidad).</p>
-        ${revisoresView()}
-      </section>` : '';
-    return encabezado('Vacaciones, permisos e incapacidades', '<em>Solicitudes</em>', moduloSol() ? 'Pide tus días y sigue su estado. La gerencia asigna quién las revisa.' : '')
-      + gerencia
-      + (esGerencia() ? avisosView() : '')
-      + (!moduloSol() ? `<div class="notice">${ico('alerta')}<span>La gerencia aún no ha activado las solicitudes.</span></div>` : '')
+        ${revisoresView()}`;
+
+    // Quien no aprueba: su formulario y sus solicitudes, como siempre
+    if (!revisa) {
+      return encabezado('Vacaciones, permisos e incapacidades', '<em>Solicitudes</em>', moduloSol() ? 'Pide tus días y sigue su estado.' : '')
+        + (!moduloSol() ? `<div class="notice">${ico('alerta')}<span>La gerencia aún no ha activado las solicitudes.</span></div>` : '')
+        + `<div class="grid-sol">
+            ${moduloSol() ? solFormView() : ''}
+            <section class="sol-sec"><div class="sec-h"><h2>Mis solicitudes</h2></div>${mias.length ? mias.map((s) => solTarjeta(s, false)).join('') : '<p class="vacio">Aún no has pedido nada.</p>'}</section>
+          </div>`;
+    }
+
+    // Quien aprueba: primero lo del equipo, en tabla; lo propio y la configuración, al final y plegados
+    const puedeDecidir = pend.length > 0;
+    const cabPend = `<thead><tr><th scope="col">Funcionario</th><th scope="col">Tipo</th><th scope="col">Fechas</th><th scope="col">Motivo</th><th scope="col">Soportes</th><th scope="col">Comentario</th><th scope="col"><span class="sr">Aprobar o rechazar</span></th></tr></thead>`;
+    const cabHist = `<thead><tr><th scope="col">Funcionario</th><th scope="col">Tipo</th><th scope="col">Fechas</th><th scope="col">Motivo</th><th scope="col">Soportes</th><th scope="col">Estado</th><th scope="col">Revisó</th></tr></thead>`;
+    const LIM = 15, verTodo = !!S.sol.verTodo, histVer = verTodo ? historial : historial.slice(0, LIM);
+    const plegable = (id, abierto, titulo, resumen, cuerpo) => `<section class="card sol-pleg${abierto ? ' abierto' : ''}">
+        <button type="button" class="avisos-h" data-accion="${id}" aria-expanded="${abierto}"><span><b>${titulo}</b><small>${resumen}</small></span>${ico('der')}</button>
+        ${abierto ? `<div class="sol-pleg-c">${cuerpo}</div>` : ''}
+      </section>`;
+    const misPend = mias.filter((s) => s.estado === 'pendiente').length;
+    return encabezado('Personal', 'Solicitudes del <em>equipo</em>', `Vacaciones, permisos e incapacidades del equipo. Apruébalas o recházalas desde la tabla${esGerencia() ? '; te llega un correo con cada solicitud nueva' : ''}.`)
+      + (!moduloSol() ? `<div class="notice">${ico('alerta')}<span>El módulo de solicitudes está apagado: nadie puede crear solicitudes nuevas.</span></div>` : '')
       + explica
-      + (revisa ? `<section class="sol-sec"><div class="sec-h"><h2>Por aprobar (${pend.length})</h2></div>${pend.length ? `<div class="sol-grid">${pend.map((s) => solTarjeta(s, true)).join('')}</div>` : '<p class="vacio">No hay solicitudes pendientes.</p>'}</section>` : '')
-      + `<div class="grid-sol">
-          ${moduloSol() ? solFormView() : ''}
-          <section class="sol-sec"><div class="sec-h"><h2>Mis solicitudes</h2></div>${mias.length ? mias.map((s) => solTarjeta(s, false)).join('') : '<p class="vacio">Aún no has pedido nada.</p>'}</section>
-        </div>`
-      + (revisa && historial.length ? `<section class="sol-sec"><div class="sec-h"><h2>Historial del equipo</h2></div><div class="sol-grid">${historial.map((s) => solTarjeta(s, false)).join('')}</div></section>` : '');
+      + `<section class="sol-sec"><div class="sec-h"><h2>Por aprobar <span class="chip ${pend.length ? 'warn' : 'mute'}">${pend.length}</span></h2></div>
+          ${puedeDecidir ? `<div class="tablewrap card flush"><table class="sol-tabla">${cabPend}<tbody>${pend.map((s) => solFila(s, true)).join('')}</tbody></table></div>` : `<p class="vacio card">No hay solicitudes pendientes.${esGerencia() ? ' Te llegará un correo cuando alguien pida una.' : ''}</p>`}
+        </section>`
+      + (historial.length ? `<section class="sol-sec"><div class="sec-h"><h2>Historial del equipo</h2><span class="hint">${plural(historial.length, 'solicitud', 'solicitudes')}</span></div>
+          <div class="tablewrap card flush"><table class="sol-tabla">${cabHist}<tbody>${histVer.map((s) => solFila(s, false)).join('')}</tbody></table></div>
+          ${historial.length > LIM ? `<button type="button" class="btn txt sm" data-accion="solVerTodo">${verTodo ? 'Ver solo las recientes' : `Ver las ${historial.length}`}</button>` : ''}
+        </section>` : '')
+      + `<h2 class="sol-otros">Opcional y configuración</h2>`
+      + plegable('solMias', !!S.sol.misAbierto, 'Mis propias solicitudes', `Opcional · ${mias.length ? `${plural(mias.length, 'solicitud', 'solicitudes')}${misPend ? `, ${misPend} pendiente${misPend === 1 ? '' : 's'}` : ''}` : 'no has pedido nada'}`,
+        `<div class="grid-sol">${moduloSol() ? solFormView() : ''}<section class="sol-sec"><div class="sec-h"><h2>Mis solicitudes</h2></div>${mias.length ? mias.map((s) => solTarjeta(s, false)).join('') : '<p class="vacio">Aún no has pedido nada.</p>'}</section></div>`)
+      + (esGerencia() ? plegable('solCfg', !!S.sol.cfgAbierta, 'Configuración de solicitudes', `Módulo ${moduloSol() ? 'activo' : 'apagado'} · ${plural(S.revisores.length, 'revisor', 'revisores')}`, `<div class="modcard">${cfgCuerpo}</div>`) : '')
+      + (esGerencia() ? avisosView() : '');
   }
 
   async function enviarSolicitud() {
@@ -5057,6 +5107,10 @@
           });
           return;
         }
+        case 'solMias': S.sol.misAbierto = !S.sol.misAbierto; render(); return;
+        case 'solCfg': S.sol.cfgAbierta = !S.sol.cfgAbierta; render(); return;
+        case 'solVerTodo': S.sol.verTodo = !S.sol.verTodo; render(); return;
+        case 'avisosPlegar': S.avisos = S.avisos || { form: {}, log: [] }; S.avisos.abierto = !S.avisos.abierto; render(); return;
         case 'avisosActivo': await guardarCfgAvisos({ activo: !cfgAvisos().activo }, cfgAvisos().activo ? 'Avisos por correo apagados.' : 'Avisos por correo encendidos.'); return;
         case 'avisoPrueba':
           await accion('prueba', async () => {

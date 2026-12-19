@@ -161,7 +161,7 @@ let page;
   ok(await page.isVisible('.lightbox'), 'revisor: abre el soporte en el visor');
   await page.keyboard.press('Escape');
   ok(!(await page.$('.lightbox')), 'visor: se cierra con Escape');
-  const idDaniela = await page.$$eval('[data-revisar]', (bs) => { const b = bs.find((x) => x.closest('.sol').textContent.includes('Daniela') && x.closest('.sol').textContent.includes('15:00')); return b.dataset.revisar.split('|')[0]; });
+  const idDaniela = await page.$$eval('[data-revisar]', (bs) => { const b = bs.find((x) => x.closest('.sol, .sol-fila').textContent.includes('Daniela') && x.closest('.sol, .sol-fila').textContent.includes('15:00')); return b.dataset.revisar.split('|')[0]; });
   await page.fill(`[data-coment="${idDaniela}"]`, 'Que te vaya bien');
   await page.click(`[data-revisar="${idDaniela}|1"]`);
   ok(await avisa('aprobada'), 'revisor: aprueba con comentario');
@@ -370,6 +370,8 @@ let page;
   ok((await page.textContent('.grid-rep h2')).includes('por mes') && (await page.textContent('h1')).includes('año'), 'informes: el año agrupa por mes');
 
   await ir('solicitudes');
+  ok(await page.evaluate(() => { const h = [...document.querySelectorAll('main h2')].map((x) => x.textContent); return h[0].startsWith('Por aprobar') && !document.querySelector('form[data-form=sol]'); }), 'gerencia: primero las solicitudes del equipo; lo propio queda plegado al final');
+  await page.click('[data-accion=solCfg]');
   await page.click('[data-accion=moduloSol]');
   await esperar();
   ok((await page.textContent('.modcard')).includes('Apagado'), 'gerencia: apaga el módulo de solicitudes');

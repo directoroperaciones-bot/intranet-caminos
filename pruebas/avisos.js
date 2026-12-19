@@ -34,7 +34,10 @@ const ok = (c, msg) => { if (c) console.log('OK    ' + msg); else { console.log(
   // ---------- Gerencia configura ----------
   await entrar('andrea.rojas@caminos.example');
   await irSolicitudes();
-  ok(!!(await page.$('section.avisos')), 'la gerencia ve «Avisos por correo» en Solicitudes');
+  ok(!!(await page.$('section.avisos.plegado')), 'la gerencia ve «Avisos por correo» plegado en Solicitudes');
+  ok(await page.evaluate(() => { const a = document.querySelector('section.avisos'); return !a.nextElementSibling; }), 'el panel queda al final de la pestaña');
+  ok((await tarjeta()).includes('Encendido · Andrea'), 'plegado muestra el resumen: encendido y a quién le llega');
+  await page.click('[data-accion=avisosPlegar]');
   ok(await page.isChecked('[data-avisodest="a0000000-0000-4000-8000-000000000001"]'), 'el director general viene marcado como destinatario');
   ok((await tarjeta()).includes('Falta configurar la cuenta que envía'), 'avisa que falta configurar el correo de salida');
   ok(await page.isDisabled('[data-accion=avisoPrueba]'), 'sin cuenta de salida, la prueba está desactivada');
@@ -86,7 +89,17 @@ const ok = (c, msg) => { if (c) console.log('OK    ' + msg); else { console.log(
 
   await entrar('andrea.rojas@caminos.example');
   await irSolicitudes();
+  await page.click('[data-accion=avisosPlegar]');
   ok((await page.textContent('.aviso-log')).includes('solicitud nueva'), 'la gerencia ve el aviso enviado en el registro');
+
+  // ---------- Orden de la pestaña para quien aprueba ----------
+  const orden = await page.$$eval('main h2', (h) => h.map((x) => x.textContent.trim()));
+  ok(orden[0].startsWith('Por aprobar') && orden.indexOf('Opcional y configuración') > 0, `quien aprueba ve primero las del equipo (${orden.slice(0, 3).join(' · ')})`);
+  ok(!!(await page.$('table.sol-tabla [data-revisar$="|1"]')) && !!(await page.$('table.sol-tabla [data-revisar$="|0"]')), 'aprobar y rechazar están en la tabla');
+  ok(!(await page.$('form[data-form=sol]')), 'el formulario propio no se muestra de entrada');
+  await page.click('[data-accion=solMias]');
+  ok(!!(await page.$('form[data-form=sol]')), '«Mis propias solicitudes» se abre si la necesita');
+  await page.click('[data-accion=solMias]');
 
   // ---------- Enlace del botón del correo ----------
   await page.goto(BASE.replace(/#.*$/, '') + '#solicitudes');
