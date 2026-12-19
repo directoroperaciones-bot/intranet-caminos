@@ -14,6 +14,8 @@
 // gerencia en la intranet). Correo de salida: secretos SMTP_USUARIO /
 // SMTP_CLAVE de Edge Functions o, si no están, la cuenta que la administración
 // guardó en la intranet (vault). Gmail / Google Workspace por el puerto 465.
+// El aviso se ve con el nombre de quien pide («… (vía Intranet Caminos)») y
+// «Responder» le llega a esa persona.
 
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import nodemailer from 'npm:nodemailer@6.9.16';
@@ -54,7 +56,7 @@ function plantilla(o: { titulo: string; intro: string; filas: Fila[]; boton: str
 <tr><td align="center" style="padding:16px 24px 8px"><a href="${esc(o.url)}" style="display:inline-block;background:#F25061;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:16px;padding:14px 28px;border-radius:12px">${esc(o.boton)}</a></td></tr>
 <tr><td style="padding:8px 24px 24px;font-size:12.5px;line-height:1.5;color:#7E859A;text-align:center">${o.pie}</td></tr>
 </table>
-<p style="font-size:11.5px;color:#9AA0AE;margin:14px 0 0">Correo automático de la intranet de Agencia de Viajes Caminos. No respondas a este mensaje.</p>
+<p style="font-size:11.5px;color:#9AA0AE;margin:14px 0 0">Correo automático de la intranet de Agencia de Viajes Caminos. Si respondes, tu respuesta le llega a quien hizo la solicitud.</p>
 </td></tr></table></body></html>`;
 }
 
@@ -104,6 +106,7 @@ Deno.serve(async (req) => {
     sb.from('avisos_correo').insert({ solicitud_id: solicitudId, tipo: prueba ? 'prueba' : 'solicitud', destinatarios: para.map((d) => d.correo), ok, error });
 
   let asunto: string, html: string, texto: string, solicitudId: number | null = null;
+  let deNombre = '', responderA = '';  // quien pidió la solicitud: se ve como remitente y recibe las respuestas
   if (prueba) {
     asunto = 'Prueba: avisos de solicitudes de la intranet';
     html = plantilla({
@@ -126,6 +129,8 @@ Deno.serve(async (req) => {
       sb.from('solicitud_adjuntos').select('id', { count: 'exact', head: true }).eq('solicitud_id', solicitudId),
     ]);
     const nombre = p?.nombre ?? 'Un funcionario';
+    deNombre = p?.nombre ?? '';
+    responderA = p?.correo ?? '';
     const tipo = TIPOS[s.tipo] ?? s.tipo;
     const fechas = s.desde === s.hasta ? fechaLarga(s.desde) : `Del ${fechaLarga(s.desde)} al ${fechaLarga(s.hasta)}`;
     const duracion = s.hora_desde ? `De ${hhmm(s.hora_desde)} a ${hhmm(s.hora_hasta)}` : `${diasHabiles(s.desde, s.hasta)} ${diasHabiles(s.desde, s.hasta) === 1 ? 'día' : 'días'} (sin contar domingos)`;
@@ -163,7 +168,10 @@ Deno.serve(async (req) => {
       auth: { user: usuario, pass: clave },
     });
     await transporte.sendMail({
-      from: remitente ? `${remitente} <${usuario}>` : `Intranet Caminos <${usuario}>`,
+      // El correo sale de la cuenta configurada, pero se ve con el nombre de quien pide
+      // («Andrea Rojas (vía Intranet Caminos)») y «Responder» le llega a esa persona.
+      from: { name: deNombre ? `${deNombre} (vía ${remitente || 'Intranet Caminos'})` : (remitente || 'Intranet Caminos'), address: usuario },
+      replyTo: responderA ? { name: deNombre, address: responderA } : undefined,
       to: para.map((d) => `${d.nombre} <${d.correo}>`).join(', '),
       subject: asunto,
       html,
