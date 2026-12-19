@@ -21,3 +21,4 @@ correr supabase/pruebas/08_cuentas_cobro.sql
 correr supabase/pruebas/09_ajustes_jornada.sql
 correr supabase/pruebas/10_viaticos.sql
 correr supabase/pruebas/11_informe_tarjeta.sql
+correr supabase/pruebas/12_avisos_solicitudes.sql

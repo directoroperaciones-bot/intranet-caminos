@@ -166,7 +166,7 @@
     ofi: { ip: null, equipos: [], sede: null, quitar: null, nombre: '' },
     tc: { tarjetas: [], categorias: [], grupos: [], extractos: [], movs: [], regs: [], cruzados: new Map(), urls: {}, informe: null, envios: [], tarjeta: null, extracto: null, pestana: 'banco', filtro: 'todos', q: '', paso: 'gastos', mes: '', gastos: [], gastosCruces: new Map(), filtroG: 'todos', archivoUrl: null,
       abierto: null, borrador: {}, importar: { texto: '', filas: null, mapa: {}, cab: [] }, archivoRegistro: null, confirmar: null, borrar: null, vivo: false, actualizado: null },
-    via: null, navUltima: {}, ajuste: null,
+    via: null, navUltima: {}, ajuste: null, avisos: null,
     pantalla: 'cargando', error: '', correoLogin: '', claveVoluntaria: false, ocupado: '', recuperacion: false, olvido: { enviado: false, correo: '' },
     usuario: null, perfil: null, sedes: [], areas: [], turnos: [], herramientas: [], personas: [], config: {}, revisores: [],
     view: 'inicio', menu: false, cargandoVista: false, errorVista: '',
@@ -436,7 +436,7 @@
       sol: { lista: [], adj: [], tipo: 'vacaciones', borrador: {}, archivos: [], cancelar: null, coment: {} },
       equipo: { claveNueva: null, filtro: '', confirmar: null, borrador: {} },
       inf: { rango: '', desde: '', hasta: '', sede: 'todas', area: 'todas', orden: { col: 'minTarde', asc: false }, sel: null, datos: null },
-      via: viaEstado(), navUltima: {}, ajuste: null,
+      via: viaEstado(), navUltima: {}, ajuste: null, avisos: null,
     });
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* nada */ }
     render();
@@ -1890,6 +1890,60 @@
     S.sol.lista = lista.filter(puedeVerSol);
     S.sol.adj = adj;
     S.revisores = revisores;
+    if (esGerencia() || esAdmin()) await cargarAvisos();
+  }
+
+  // ---------- Avisos por correo de solicitudes nuevas ----------
+  // Cada solicitud nueva dispara (desde la base) un correo a los destinatarios
+  // de configuracion.avisos_solicitudes, con un botón para entrar a aprobarla.
+  const cfgAvisos = () => S.config.avisos_solicitudes || { activo: false, destinatarios: [] };
+  async function cargarAvisos() {
+    const [estado, log] = await Promise.all([
+      q(sb.rpc('estado_correo_salida')).catch(() => null),
+      q(sb.from('avisos_correo').select('*').order('enviado_en', { ascending: false }).limit(5)).catch(() => []),
+    ]);
+    S.avisos = Object.assign(S.avisos || { form: {} }, { estado, log: log || [] });
+  }
+  async function guardarCfgAvisos(cambio, msg) {
+    const valor = Object.assign({}, cfgAvisos(), cambio);
+    await accion('avisos', async () => {
+      await q(sb.from('configuracion').upsert({ clave: 'avisos_solicitudes', valor, actualizado: new Date().toISOString() }, { onConflict: 'clave' }));
+      S.config.avisos_solicitudes = valor;
+      toast(msg);
+    });
+  }
+  function avisosView() {
+    const A = S.avisos || { form: {}, log: [] }, C = cfgAvisos(), dest = C.destinatarios || [];
+    const est = A.estado;
+    const candidatos = activas().filter((p) => p.correo && (['gerente', 'directora', 'supervisor'].includes(p.rol) || p.es_admin));
+    const nombres = dest.map((id) => persona(id)).filter(Boolean);
+    const salida = !est ? '' : est.configurado
+      ? `<p class="aviso-ok">${ico('check')}Los correos salen desde <b>${esc(est.usuario)}</b>.</p>`
+      : `<div class="notice warn">${ico('alerta')}<div><b>Falta configurar la cuenta que envía los correos.</b><p>${esAdmin() ? 'Guárdala abajo: una cuenta de Google Workspace de Caminos y su contraseña de aplicación.' : 'Pídele a la administración que la configure.'} Mientras tanto las solicitudes se guardan, pero no llega el correo.</p></div></div>`;
+    const F = A.form || {};
+    const formSalida = esAdmin() ? `<details class="aviso-smtp"${est && est.configurado ? '' : ' open'}><summary>${est && est.configurado ? 'Cambiar la cuenta que envía' : 'Configurar la cuenta que envía'}</summary>
+        <form data-form="smtp" class="aviso-form">
+          <label class="field"><span>Cuenta de Google que envía</span><input type="email" name="usuario" data-smtp="usuario" value="${esc(F.usuario || (est && est.usuario) || '')}" placeholder="intranet@agenciacaminos.com.co" autocomplete="off" required></label>
+          <label class="field"><span>Contraseña de aplicación (16 letras)</span><input type="password" name="clave" data-smtp="clave" value="${esc(F.clave || '')}" placeholder="xxxx xxxx xxxx xxxx" autocomplete="new-password" required></label>
+          <label class="field"><span>Nombre del remitente</span><input name="remitente" data-smtp="remitente" value="${esc(F.remitente || 'Intranet Caminos')}" maxlength="120"></label>
+          <div class="aviso-acc"><button type="submit" class="btn sm"${ocupado('smtp')}>Guardar</button></div>
+        </form>
+        <p class="hint">La contraseña de aplicación se crea en esa cuenta de Google: <b>Gestionar tu cuenta › Seguridad › Verificación en dos pasos › Contraseñas de aplicación</b>. Se guarda cifrada y nadie la vuelve a ver; no es la contraseña normal de la cuenta.</p>
+      </details>` : '';
+    const log = (A.log || []).map((r) => `<li><span class="chip ${r.ok ? 'ok' : 'bad'} xs">${r.ok ? 'Enviado' : 'No salió'}</span> <span>${esc(fechaHora(r.enviado_en, miTz()))} · ${r.tipo === 'prueba' ? 'correo de prueba' : 'solicitud nueva'}${r.ok ? '' : ` · ${esc(String(r.error || '').slice(0, 90))}`}</span></li>`).join('');
+    return `<section class="modcard card avisos">
+        <div class="modcard-h">
+          <div><span class="eyebrow">Gerencia</span><h2>Avisos por correo</h2><p class="hint">Cada vez que alguien pide vacaciones, un permiso o reporta una incapacidad, les llega un correo a estas personas con un botón para entrar a la intranet y aprobarla.</p></div>
+          <button type="button" class="switch" role="switch" aria-checked="${!!C.activo}" data-accion="avisosActivo"${ocupado('avisos')}><span></span><b>${C.activo ? 'Encendido' : 'Apagado'}</b></button>
+        </div>
+        <h3>¿A quién le llega?</h3>
+        <ul class="aviso-dest">${candidatos.map((p) => `<li><label><input type="checkbox" data-avisodest="${p.id}"${dest.includes(p.id) ? ' checked' : ''}${ocupado('avisos')}> <span><b>${esc(p.nombre)}</b> <small>${esc(p.correo)}</small></span></label></li>`).join('')}</ul>
+        ${!nombres.length ? '<p class="hint">Nadie marcado: no se envían avisos.</p>' : ''}
+        <h3>Correo de salida</h3>
+        ${salida}${formSalida}
+        <div class="aviso-acc"><button type="button" class="btn ghost sm" data-accion="avisoPrueba"${est && est.configurado && nombres.length ? '' : ' disabled'}${ocupado('prueba')}>${ico('megafono')}Enviar correo de prueba</button></div>
+        ${log ? `<h3>Últimos envíos</h3><ul class="aviso-log">${log}</ul>` : ''}
+      </section>`;
   }
 
   function solTarjeta(s, revisar) {
@@ -1983,6 +2037,7 @@
       </section>` : '';
     return encabezado('Vacaciones, permisos e incapacidades', '<em>Solicitudes</em>', moduloSol() ? 'Pide tus días y sigue su estado. La gerencia asigna quién las revisa.' : '')
       + gerencia
+      + (esGerencia() ? avisosView() : '')
       + (!moduloSol() ? `<div class="notice">${ico('alerta')}<span>La gerencia aún no ha activado las solicitudes.</span></div>` : '')
       + explica
       + (revisa ? `<section class="sol-sec"><div class="sec-h"><h2>Por aprobar (${pend.length})</h2></div>${pend.length ? `<div class="sol-grid">${pend.map((s) => solTarjeta(s, true)).join('')}</div>` : '<p class="vacio">No hay solicitudes pendientes.</p>'}</section>` : '')
@@ -5002,6 +5057,16 @@
           });
           return;
         }
+        case 'avisosActivo': await guardarCfgAvisos({ activo: !cfgAvisos().activo }, cfgAvisos().activo ? 'Avisos por correo apagados.' : 'Avisos por correo encendidos.'); return;
+        case 'avisoPrueba':
+          await accion('prueba', async () => {
+            const r = await funcionCuentas({ prueba: true }, 'avisar-solicitud');
+            await cargarAvisos();
+            toast(`Correo de prueba enviado a ${(r.destinatarios || []).join(' y ')}.`);
+          });
+          try { await cargarAvisos(); } catch (e) { /* nada */ }
+          render();
+          return;
         case 'moduloSol':
           await accion('modulo', async () => {
             const valor = { activo: !moduloSol() };
@@ -5279,6 +5344,17 @@
       return;
     }
     if (tipo === 'olvido') { await pedirEnlace(f.correo.value.trim().toLowerCase()); return; }
+    if (tipo === 'smtp') {
+      const F = (S.avisos && S.avisos.form) || {};
+      const usuario = String(F.usuario || f.usuario.value || '').trim(), clave = String(F.clave || f.clave.value || '');
+      await accion('smtp', async () => {
+        await q(sb.rpc('guardar_correo_salida', { p_usuario: usuario, p_clave: clave, p_remitente: String(F.remitente || f.remitente.value || '').trim() }));
+        S.avisos.form = {};
+        await cargarAvisos();
+        toast('Cuenta de salida guardada. Envía un correo de prueba para confirmarla.');
+      });
+      return;
+    }
     if (tipo === 'viatico') { await guardarViatico(); return; }
     if (tipo === 'tcInforme') { await enviarInformeTc(); return; }
     if (tipo === 'viagasto') { await guardarGastoVia(); return; }
@@ -5344,6 +5420,7 @@
   const borradorDe = (k) => (k === 'com' ? S.com.borrador : k === 'sol' ? S.sol.borrador : k === 'grupo' ? S.grupos.borrador : k === 'tc' ? S.tc.borrador : S.equipo.borrador);
   document.addEventListener('input', (ev) => {
     const el = ev.target;
+    if (el.dataset && el.dataset.smtp && S.avisos) { S.avisos.form[el.dataset.smtp] = el.value; return; }
     if (el.dataset && S.via) {
       const dv = el.dataset;
       if (dv.viab && S.via.form) { S.via.form[dv.viab] = el.value; if (dv.viab !== 'grupo') return; }
@@ -5395,6 +5472,13 @@
 
   document.addEventListener('change', async (ev) => {
     const el = ev.target, d = el.dataset || {};
+    if (d.avisodest) {
+      const dest = new Set(cfgAvisos().destinatarios || []);
+      if (el.checked) dest.add(d.avisodest); else dest.delete(d.avisodest);
+      await guardarCfgAvisos({ destinatarios: [...dest] }, el.checked ? `${nombreDe(d.avisodest)} recibirá los avisos.` : `${nombreDe(d.avisodest)} ya no recibirá los avisos.`);
+      return;
+    }
+    if (d.smtp) { S.avisos.form[d.smtp] = el.value; return; }
     if (d.viaarchivo) { S.via.archivo = el.files && el.files[0] ? el.files[0] : null; return; }
     if (d.viab && S.via.form) {
       const F = S.via.form;

@@ -88,7 +88,7 @@
       { id: 4, nombre: 'Página web de Caminos', descripcion: 'El sitio oficial de la agencia, el que ven los clientes.', icono: 'globo', pie: 'Sitio web', url: 'https://agenciacaminos.com.co/', orden: 4, areas_visibles: null, activo: true },
     ],
     comunicados: [], comunicado_imagenes: [], comunicado_lecturas: [], solicitudes: [], solicitud_adjuntos: [], revisores: [],
-    grupos: [], equipos: [], viaticos: [], viatico_gastos: [],
+    grupos: [], equipos: [], viaticos: [], viatico_gastos: [], avisos_correo: [],
     tc_tarjetas: [], tc_categorias: [], tc_extractos: [], tc_registros: [], tc_movimientos: [], tc_envios: [],
     ventas_informe: [], ventas_estado: [],
     clientes_ext: [], ventas_cliente: [], cobros_cliente: [], cuentas_cliente: [], cuentas_cobro: [], cuentas_cobro_ventas: [],
@@ -96,7 +96,7 @@
   // IP con la que «llega» el navegador de la demostración y llaves de los computadores autorizados
   const IP_DEMO = '190.25.14.7';
   const llavesEquipo = {};
-  const SERIAL = ['sedes', 'areas', 'turnos', 'malla_historial', 'marcas', 'herramientas', 'comunicados', 'comunicado_imagenes', 'solicitudes', 'solicitud_adjuntos', 'grupos', 'equipos', 'viaticos', 'viatico_gastos', 'tc_tarjetas', 'tc_categorias', 'tc_extractos', 'tc_registros', 'tc_movimientos'];
+  const SERIAL = ['sedes', 'areas', 'turnos', 'malla_historial', 'marcas', 'herramientas', 'comunicados', 'comunicado_imagenes', 'solicitudes', 'solicitud_adjuntos', 'grupos', 'equipos', 'viaticos', 'viatico_gastos', 'avisos_correo', 'tc_tarjetas', 'tc_categorias', 'tc_extractos', 'tc_registros', 'tc_movimientos'];
   const CLAVES = {
     malla: ['persona_id', 'fecha'], horario_base: ['persona_id', 'semana', 'dia'], horario_rotacion: ['persona_id'], comunicado_lecturas: ['comunicado_id', 'persona_id'],
     revisores: ['persona_id'], configuracion: ['clave'], perfiles: ['id'], turnos: ['sede_id', 'codigo'], marcas: ['persona_id', 'fecha', 'tipo'], ajustes_jornada: ['persona_id', 'fecha'],
@@ -131,6 +131,7 @@
   db.configuracion = [
     { clave: 'modulo_solicitudes', valor: { activo: true }, actualizado: ahoraISO() },
     { clave: 'tolerancias', valor: { entrada_min: 5, almuerzo_min: 5, salida_min: 5, temprano_min: 30 }, actualizado: ahoraISO() },
+    { clave: 'avisos_solicitudes', valor: { activo: true, destinatarios: ['a0000000-0000-4000-8000-000000000001'], url: 'https://directoroperaciones-bot.github.io/intranet-caminos/' }, actualizado: ahoraISO() },
     { clave: 'meta_puntualidad', valor: { porcentaje: 95 }, actualizado: ahoraISO() },
     { clave: 'validar_ip', valor: { activo: false }, actualizado: ahoraISO() },
     { clave: 'validar_equipo', valor: { activo: false }, actualizado: ahoraISO() },
@@ -485,6 +486,17 @@
   // Reglas de lectura (USING de select)
   const viaVisible = (id) => { const v = db.viaticos.find((x) => x.id === id); return !!v && (v.persona_id === uid() || esGerencia()); };
   const viaEditable = (id) => { const v = db.viaticos.find((x) => x.id === id); return !!v && v.persona_id === uid() && ['aprobado', 'devuelto'].includes(v.estado); };
+  const smtpDemo = { usuario: null };
+  // Simula la función avisar-solicitud: «envía» y deja el registro
+  function avisoDemo(solicitudId, prueba) {
+    const c = cfg('avisos_solicitudes') || {};
+    if (!prueba && !c.activo) return null;
+    const para = db.perfiles.filter((p) => (c.destinatarios || []).includes(p.id) && p.activo && p.correo);
+    if (!para.length) return { error: 'No hay destinatarios activos con correo.' };
+    const ok = !!smtpDemo.usuario;
+    db.avisos_correo.push({ id: sigId.avisos_correo++, solicitud_id: solicitudId, tipo: prueba ? 'prueba' : 'solicitud', destinatarios: para.map((p) => p.correo), ok, error: ok ? null : 'El correo de salida no está configurado.', enviado_en: ahoraISO() });
+    return ok ? { ok: true, destinatarios: para.map((p) => p.nombre) } : { error: 'El correo de salida aún no está configurado. Guárdalo en la intranet (Solicitudes › Avisos por correo).' };
+  }
   function viaValidar(d, a, b) {
     if (!String(d || '').trim()) throw err('Escribe el destino.');
     if (!a || !b) throw err('Pon las fechas de salida y regreso.');
@@ -506,6 +518,7 @@
     marcas: (r) => r.persona_id === uid() || lideraSede(perfil(r.persona_id).sede_id),
     ajustes_jornada: (r) => r.persona_id === uid() || r.autorizo === uid() || lideraSede(perfil(r.persona_id).sede_id),
     viaticos: (r) => r.persona_id === uid() || esGerencia(),
+    avisos_correo: () => esGerencia() || esAdmin(),
     viatico_gastos: (r) => viaVisible(r.viatico_id),
     comunicados: comVisible,
     comunicado_imagenes: (r) => { const c = db.comunicados.find((x) => x.id === r.comunicado_id); return !!c && comVisible(c); },
@@ -542,6 +555,7 @@
     marcas: (r, op) => op !== 'insert' && lideraSede(sedeDePersona(r.persona_id)),
     ajustes_jornada: (r, op) => op === 'delete' && lideraSede(sedeDePersona(r.persona_id)),
     viaticos: () => false,
+    avisos_correo: () => false,
     viatico_gastos: (r, op) => {
       const v = db.viaticos.find((x) => x.id === r.viatico_id);
       if (!viaEditable(r.viatico_id)) return false;
@@ -722,6 +736,7 @@
           if (tabla === 'tc_movimientos' && fila.estado !== 'pendiente') Object.assign(fila, { conciliado_por: uid(), conciliado_en: ahoraISO() });
           db[tabla].push(fila);
           if (tabla === 'malla') historial('insert', null, fila);
+          if (tabla === 'solicitudes') avisoDemo(fila.id, false);
           hechas.push(fila);
         }
         if (hechas.length) avisarCambio(tabla);
@@ -809,6 +824,20 @@
       const m = { id: db.marcas.length + 1, persona_id: p.id, fecha: hoy, tipo: p_tipo, hora: ahoraISO(), ip: IP_DEMO, equipo_id: eq ? eq.id : null, corregida_por: null };
       db.marcas.push(m);
       return m;
+    },
+    // ---------- Avisos por correo ----------
+    estado_correo_salida() {
+      if (!(esGerencia() || esAdmin())) throw err('Solo la gerencia ve esta configuración.');
+      return { configurado: !!smtpDemo.usuario, usuario: smtpDemo.usuario || null, actualizado: smtpDemo.actualizado || null };
+    },
+    guardar_correo_salida({ p_usuario, p_clave, p_remitente }) {
+      if (!esAdmin()) throw err('Solo la administración configura el correo de salida.');
+      const u = String(p_usuario || '').trim().toLowerCase(), c = String(p_clave || '').replace(/\s/g, '');
+      if (!u) { Object.assign(smtpDemo, { usuario: null, actualizado: null }); return null; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u)) throw err('Escribe el correo de la cuenta que envía.');
+      if (!/^[A-Za-z]{16}$/.test(c)) throw err('La contraseña de aplicación de Google tiene 16 letras (sin contar espacios).');
+      Object.assign(smtpDemo, { usuario: u, remitente: p_remitente || '', actualizado: ahoraISO() });
+      return null;
     },
     // ---------- Viáticos ----------
     solicitar_viatico({ p_destino, p_salida, p_regreso, p_monto, p_motivo, p_grupo }) {
@@ -1104,6 +1133,12 @@
   async function invocar(nombre, { body }) {
     await espera();
     if (nombre === 'crear-cliente') return invocarCliente(body || {});
+    if (nombre === 'avisar-solicitud') {
+      if (!sesion) return errorFuncion(401, 'Falta la sesión.');
+      if (!(esAdmin() || esGerencia())) return errorFuncion(403, 'Solo la gerencia envía el correo de prueba.');
+      const r = avisoDemo(null, true);
+      return r.error ? errorFuncion(503, r.error) : { data: r, error: null };
+    }
     if (nombre === 'enviar-informe-tarjeta') return invocarInforme(body || {});
     if (nombre !== 'crear-usuario') return errorFuncion(404, 'Función desconocida.');
     if (!sesion) return errorFuncion(401, 'Falta la sesión.');

@@ -93,6 +93,7 @@ Como Caminos es un cliente nuevo, se fusionaron las del manual (el manual lo per
 | `022_solo_gerente.sql` | Propia: solo el rol «gerente» es gerencia (`es_gerencia`, `lidera_sede`). La marca de administración ya no da acceso a Gestión, Tarjeta, Oficina ni a todas las sedes; solo sirve para administrar cuentas, sedes y áreas |
 | `023_viaticos.sql` | Propia: viáticos y legalización de gastos de viaje. Tablas `viaticos` y `viatico_gastos`, carpeta privada `viaticos` para los soportes. Flujo con funciones: `solicitar_viatico`, `asignar_viatico`, `aprobar_viatico`, `rechazar_viatico`, `enviar_legalizacion`, `no_aceptar_gasto`, `revisar_legalizacion` (cierra con el saldo) y `anular_viatico`. Cada quien ve los suyos; la gerencia, todos; nadie se aprueba a sí mismo |
 | `024_informe_tarjeta.sql` | Propia: informe de la conciliación de la tarjeta por correo. Tabla `tc_envios` (quién envió, cuándo, a quién, avance y si salió); solo la gerencia la lee y solo el servidor escribe. La envía la Edge Function `enviar-informe-tarjeta` |
+| `025_avisos_solicitudes.sql` | Propia: aviso por correo de cada solicitud nueva (vacaciones, permiso, incapacidad). Un disparador en `solicitudes` llama (pg_net) a la Edge Function `avisar-solicitud` con una clave interna del vault; el correo lleva los datos y el botón «Revisar y aprobar en la intranet» (`…#solicitudes`). Destinatarios y encendido en `configuracion.avisos_solicitudes` (por defecto el director general); la cuenta que envía (Google Workspace + contraseña de aplicación) la guarda la administración desde la intranet en el vault. Registro en `avisos_correo` |
 
 ## 3. Pruebas hechas
 
@@ -208,7 +209,7 @@ Otros puntos para confirmar:
 1. **Supabase** con la cuenta dueña: proyecto `intranet-caminos` en la región de América más cercana. En *Security*: dejar la Data API, **apagar «Automatically expose new tables»** y activar RLS automático.
 2. Pegar `supabase/instalar_todo.sql` en el SQL Editor (o `supabase db push` con las migraciones).
 3. **Auth**: apagar el registro abierto, contraseña mínima de 8, *Site URL* = dirección de la intranet.
-4. **Edge Functions** `crear-usuario`, `crear-cliente` y `enviar-informe-tarjeta` con *Verify JWT* activo (la última necesita los secretos SMTP de §3d): `supabase functions deploy <nombre>`. Probarlas sin sesión: deben responder 401.
+4. **Edge Functions** `crear-usuario`, `crear-cliente` y `enviar-informe-tarjeta` con *Verify JWT* activo, y `avisar-solicitud` con *Verify JWT* **apagado** (la llama la base con su clave interna) (la última necesita los secretos SMTP de §3d): `supabase functions deploy <nombre>`. Probarlas sin sesión: deben responder 401.
 5. **Primera administradora**: *Authentication → Users → Add user* (Auto Confirm) y luego:
    ```sql
    insert into perfiles (id, nombre, correo, sede_id, area_id, rol, es_admin)

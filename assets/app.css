@@ -484,6 +484,22 @@ tr.inactiva > * { opacity: .55; }
 .gantt-leyenda span { display: inline-flex; align-items: center; gap: 8px; }
 .gantt-punto { width: 12px; height: 12px; border-radius: 4px; background: var(--col-bg); box-shadow: inset 0 0 0 1px var(--col); }
 
+/* ---------- Avisos por correo (Solicitudes, gerencia) ---------- */
+.aviso-dest { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; }
+.aviso-dest label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 12px; cursor: pointer; min-width: 0; }
+.aviso-dest label:has(input:checked) { border-color: var(--coral); background: var(--coral-5); }
+.aviso-dest input { accent-color: var(--coral); width: 18px; height: 18px; flex: none; margin: 0; }
+.aviso-dest span { display: flex; flex-direction: column; min-width: 0; }
+.aviso-dest small { color: var(--pizarra); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aviso-ok { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.aviso-ok .i { width: 18px; height: 18px; color: var(--ok); }
+.aviso-smtp summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--coral); padding: 4px 0; }
+.aviso-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 14px; align-items: end; margin: 10px 0 8px; }
+.aviso-acc { display: flex; flex-wrap: wrap; gap: 10px; }
+.aviso-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.aviso-log li { display: flex; align-items: baseline; gap: 8px; }
+@media (max-width: 760px) { .aviso-form { grid-template-columns: minmax(0, 1fr); } }
+
 /* ---------- Menú agrupado: barra secundaria del grupo activo ---------- */
 .subtabs { border-top: 1px solid var(--hairline); background: var(--blanco); }
 .subtabs-in { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-block: 6px; }

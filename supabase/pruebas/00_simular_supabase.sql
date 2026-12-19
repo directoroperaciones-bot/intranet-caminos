@@ -60,9 +60,9 @@ returns bigint language sql as $$ insert into net.pedidos (url, body, headers) v
 
 -- Vault simulado (en Supabase cifra los secretos)
 create schema vault;
-create table vault.secrets (id uuid primary key default gen_random_uuid(), name text unique, secret text, description text default '');
+create table vault.secrets (id uuid primary key default gen_random_uuid(), name text unique, secret text, description text default '', updated_at timestamptz default now());
 create function vault.create_secret(new_secret text, new_name text default null, new_description text default '', new_key_id uuid default null)
 returns uuid language sql as $$ insert into vault.secrets (name, secret, description) values (new_name, new_secret, new_description) returning id $$;
 create function vault.update_secret(secret_id uuid, new_secret text default null, new_name text default null, new_description text default null, new_key_id uuid default null)
-returns void language sql as $$ update vault.secrets set secret = coalesce(new_secret, secret) where id = secret_id $$;
-create view vault.decrypted_secrets as select id, name, secret as decrypted_secret from vault.secrets;
+returns void language sql as $$ update vault.secrets set secret = coalesce(new_secret, secret), updated_at = now() where id = secret_id $$;
+create view vault.decrypted_secrets as select id, name, secret as decrypted_secret, updated_at from vault.secrets;
